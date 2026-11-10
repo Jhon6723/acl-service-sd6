@@ -1,0 +1,125 @@
+/**
+ * Environment-driven configuration (12FA Factor III).
+ *
+ * loadConfig() validates every variable at startup and fails fast with a
+ * ConfigError listing all problems. Values that may embed credentials (the
+ * OCR API URL) are never echoed back in diagnostics.
+ */
+
+export interface AclConfig {
+  /** Port the HTTP server binds to. */
+  port: number;
+  /** Base URL of the OCR service HTTP v1 API (trailing slashes stripped). */
+  ocrApiUrl: string;
+  /** Total budget for one parse call, including creation, polling and result. */
+  aclTimeoutMs: number;
+  /** Delay between job status polls. Must stay below aclTimeoutMs. */
+  aclPollIntervalMs: number;
+  /** Maximum decoded document size accepted, in bytes. */
+  ocrMaxFileBytes: number;
+}
+
+export class ConfigError extends Error {
+  constructor(public readonly problems: string[]) {
+    super(
+      `invalid ACL configuration (${problems.length} problem(s)):\n` +
+        problems.map((p) => `  - ${p}`).join('\n'),
+    );
+    this.name = 'ConfigError';
+  }
+}
+
+const DEFAULTS = {
+  port: 3000,
+  aclTimeoutMs: 120_000,
+  aclPollIntervalMs: 2_000,
+  ocrMaxFileBytes: 20 * 1024 * 1024,
+} as const;
+
+type Parsed = { value: number } | { problem: string };
+
+function readInt(
+  env: NodeJS.ProcessEnv,
+  name: string,
+  fallback: number,
+  min: number,
+  max?: number,
+): Parsed {
+  const raw = env[name];
+  if (raw === undefined || raw === '') {
+    return { value: fallback };
+  }
+  const value = Number(raw);
+  const bounds =
+    max === undefined ? `>= ${min}` : `between ${min} and ${max}`;
+  if (!Number.isInteger(value) || value < min || (max !== undefined && value > max)) {
+    return {
+      problem: `${name} must be an integer ${bounds} (received ${JSON.stringify(raw)})`,
+    };
+  }
+  return { value };
+}
+
+function readOcrApiUrl(
+  env: NodeJS.ProcessEnv,
+): { value: string } | { problem: string } {
+  const raw = env.OCR_API_URL;
+  if (raw === undefined || raw.trim() === '') {
+    return {
+      problem:
+        'OCR_API_URL is required: base URL of the OCR service HTTP v1 API',
+    };
+  }
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { problem: 'OCR_API_URL must use the http or https scheme' };
+    }
+  } catch {
+    // The value may embed credentials; report the failure, not the value.
+    return {
+      problem:
+        'OCR_API_URL is not a valid URL (the received value is intentionally not echoed)',
+    };
+  }
+  return { value: raw.replace(/\/+$/, '') };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
+  const url = readOcrApiUrl(env);
+  const port = readInt(env, 'PORT', DEFAULTS.port, 1, 65535);
+  const timeout = readInt(env, 'ACL_TIMEOUT_MS', DEFAULTS.aclTimeoutMs, 1);
+  const interval = readInt(
+    env,
+    'ACL_POLL_INTERVAL_MS',
+    DEFAULTS.aclPollIntervalMs,
+    1,
+  );
+  const maxBytes = readInt(env, 'OCR_MAX_FILE_BYTES', DEFAULTS.ocrMaxFileBytes, 1);
+
+  const problems = [url, port, timeout, interval, maxBytes]
+    .filter((r): r is { problem: string } => 'problem' in r)
+    .map((r) => r.problem);
+
+  if (
+    'value' in timeout &&
+    'value' in interval &&
+    interval.value >= timeout.value
+  ) {
+    problems.push(
+      `ACL_POLL_INTERVAL_MS (${interval.value}) must be lower than ACL_TIMEOUT_MS (${timeout.value}): the polling interval must fit inside the total parse budget`,
+    );
+  }
+
+  if (problems.length > 0) {
+    throw new ConfigError(problems);
+  }
+
+  return {
+    ocrApiUrl: (url as { value: string }).value,
+    port: (port as { value: number }).value,
+    aclTimeoutMs: (timeout as { value: number }).value,
+    aclPollIntervalMs: (interval as { value: number }).value,
+    ocrMaxFileBytes: (maxBytes as { value: number }).value,
+  };
+}
