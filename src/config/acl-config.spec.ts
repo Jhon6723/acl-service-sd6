@@ -1,0 +1,91 @@
+import { AclConfig, ConfigError, loadConfig } from './acl-config';
+
+const BASE_ENV = { OCR_API_URL: 'http://ocr.internal:3001' };
+
+function problemsOf(env: NodeJS.ProcessEnv): string[] {
+  try {
+    loadConfig(env);
+  } catch (e) {
+    expect(e).toBeInstanceOf(ConfigError);
+    return (e as ConfigError).problems;
+  }
+  throw new Error('loadConfig should have thrown ConfigError');
+}
+
+describe('loadConfig', () => {
+  it('applies documented defaults when only the required URL is set', () => {
+    const config = loadConfig({ ...BASE_ENV });
+    expect(config).toEqual<AclConfig>({
+      ocrApiUrl: 'http://ocr.internal:3001',
+      port: 3000,
+      aclTimeoutMs: 120_000,
+      aclPollIntervalMs: 2_000,
+      ocrMaxFileBytes: 20 * 1024 * 1024,
+    });
+  });
+
+  it('parses explicit values and strips trailing slashes from the URL', () => {
+    const config = loadConfig({
+      OCR_API_URL: 'https://ocr.example.com/api/',
+      PORT: '8080',
+      ACL_TIMEOUT_MS: '90000',
+      ACL_POLL_INTERVAL_MS: '1500',
+      OCR_MAX_FILE_BYTES: '1048576',
+    });
+    expect(config).toEqual<AclConfig>({
+      ocrApiUrl: 'https://ocr.example.com/api',
+      port: 8080,
+      aclTimeoutMs: 90_000,
+      aclPollIntervalMs: 1_500,
+      ocrMaxFileBytes: 1_048_576,
+    });
+  });
+
+  it('requires OCR_API_URL', () => {
+    expect(problemsOf({}).join('\n')).toContain('OCR_API_URL is required');
+  });
+
+  it('rejects a malformed OCR_API_URL without echoing the received value', () => {
+    const secretish = 'not a url with user:secret-embedded';
+    const problems = problemsOf({ OCR_API_URL: secretish });
+    expect(problems.join('\n')).toContain('OCR_API_URL is not a valid URL');
+    expect(problems.join('\n')).not.toContain('user:secret-embedded');
+  });
+
+  it('rejects non-http(s) URL schemes', () => {
+    expect(
+      problemsOf({ OCR_API_URL: 'ftp://ocr.internal' }).join('\n'),
+    ).toContain('http or https');
+  });
+
+  it('rejects a non-integer PORT', () => {
+    expect(
+      problemsOf({ ...BASE_ENV, PORT: 'abc' }).join('\n'),
+    ).toContain('PORT must be an integer between 1 and 65535 (received "abc")');
+  });
+
+  it('rejects out-of-range numeric values', () => {
+    const problems = problemsOf({
+      ...BASE_ENV,
+      PORT: '70000',
+      ACL_TIMEOUT_MS: '0',
+      OCR_MAX_FILE_BYTES: '-5',
+    });
+    expect(problems).toHaveLength(3);
+  });
+
+  it('rejects a polling interval that exceeds the total timeout budget', () => {
+    expect(
+      problemsOf({
+        ...BASE_ENV,
+        ACL_TIMEOUT_MS: '1000',
+        ACL_POLL_INTERVAL_MS: '1000',
+      }).join('\n'),
+    ).toContain('must be lower than ACL_TIMEOUT_MS');
+  });
+
+  it('aggregates every problem instead of failing on the first one', () => {
+    const problems = problemsOf({ PORT: 'nope', ACL_TIMEOUT_MS: '-1' });
+    expect(problems.length).toBeGreaterThanOrEqual(3);
+  });
+});

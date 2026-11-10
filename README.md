@@ -1,93 +1,78 @@
 # acl-service
 
+Capa Anticorrupción (ACL) entre el parser del monolito Paperless-ngx y la API HTTP v1 del servicio OCR. Capstone Desarrollo de Software 6, grupo 01.
 
+La ACL expone el contrato síncrono que espera el plugin delgado del legado (POST /acl/v1/parse) y lo traduce al modelo asíncrono de trabajos del servicio OCR. Vive en su propio repositorio por decisión ADR-0007: proceso, imagen, dependencias y pipeline independientes.
 
-## Getting started
+## Frontera de responsabilidades
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+Qué hace:
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- Recibe documentos del plugin en el contrato legado y devuelve texto, PDF con capa de texto y metadatos en el mismo contrato.
+- Sube el documento de entrada a object storage S3-compatible y hacia la API OCR transporta solo referencias (claim check, ADR-0009); el binario nunca viaja en el contrato de jobs.
+- Crea el trabajo en la API OCR y encapsula el polling acotado del estado.
+- Traduce opciones del legado, códigos de error y referencias de trazabilidad entre ambos contratos.
 
-## Add your files
+Qué no hace:
 
-* [Create](https://docs.gitlab.com/user/project/repository/web_editor/#create-a-file) or [upload](https://docs.gitlab.com/user/project/repository/web_editor/#upload-a-file) files
-* [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+- No importa código de ocr-service ni de paperless-legacy. Mantiene DTOs propios del contrato HTTP OCR v1 en `src/contracts/`; la comprobación automatizada `npm run check-boundaries` lo verifica.
+- No tiene base de datos ni estado persistente propio; no accede a las bases del legado ni del OCR.
+- No ejecuta el motor OCR ni publica en la cola de mensajería.
 
+## Requisitos
+
+- Node.js 22 LTS (ver `.nvmrc`) y npm 10 o superior.
+- Sin dependencias externas para arrancar: ni bases de datos, ni colas, ni código de otros repositorios.
+
+## Instalación y comandos
+
+Desde un checkout aislado (sin clonar ocr-service ni paperless-legacy):
+
+```bash
+npm ci          # instala dependencias fijadas por el lockfile
+npm run build   # compila a dist/
+npm test        # pruebas unitarias y e2e
+npm run lint    # eslint + verificación de frontera entre repositorios
+npm start       # arranca dist/main.js
 ```
-cd existing_repo
-git remote add origin https://gitlab.com/jala-university1/cohort-3/ES.CSSD-365.GA.T2.26.M2/SE/group-01/acl-service.git
-git branch -M main
-git push -uf origin main
-```
 
-## Integrate with your tools
+## Configuración
 
-* [Set up project integrations](https://gitlab.com/jala-university1/cohort-3/ES.CSSD-365.GA.T2.26.M2/SE/group-01/acl-service/-/settings/integrations)
+Toda la configuración llega por variables de entorno y se valida al arrancar; un valor inválido detiene el proceso con un diagnóstico que lista todos los problemas sin exponer secretos. Referencia completa en `.env.example`.
 
-## Collaborate with your team
+| Variable | Requerida | Defecto | Descripción |
+| --- | --- | --- | --- |
+| OCR_API_URL | Sí | — | URL base de la API HTTP v1 del servicio OCR (http o https). |
+| PORT | No | 3000 | Puerto del servidor HTTP de la ACL (1-65535). |
+| ACL_TIMEOUT_MS | No | 120000 | Presupuesto total de una llamada parse: creación del job, polling y obtención del resultado. |
+| ACL_POLL_INTERVAL_MS | No | 2000 | Intervalo entre consultas de estado del job; debe ser menor que ACL_TIMEOUT_MS. |
+| OCR_MAX_FILE_BYTES | No | 20971520 | Tamaño máximo del documento decodificado en bytes; el exceso se rechaza con FILE_TOO_LARGE antes de llamar a la API. |
 
-* [Invite team members and collaborators](https://docs.gitlab.com/user/project/members/)
-* [Create a new merge request](https://docs.gitlab.com/user/project/merge_requests/creating_merge_requests/)
-* [Automatically close issues from merge requests](https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically)
-* [Enable merge request approvals](https://docs.gitlab.com/user/project/merge_requests/approvals/)
-* [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+Las credenciales client-credentials del alcance ocr y la configuración de object storage se integrarán con las issues ocr-service#42 y ocr-service#45; `.env.example` reserva sus nombres como comentarios.
 
-## Test and Deploy
+## Health checks
 
-Use the built-in continuous integration in GitLab.
+| Endpoint | Semántica |
+| --- | --- |
+| GET /health/live | El proceso está vivo. Nunca consulta dependencias remotas: una API OCR caída no marca el contenedor como muerto. Siempre 200. |
+| GET /health/ready | Las dependencias requeridas están disponibles. Ejecuta los probes registrados (hoy: conectividad TCP/HTTP con OCR_API_URL). Devuelve 200 con el detalle por probe, o 503 si alguno falla. |
 
-* [Get started with GitLab CI/CD](https://docs.gitlab.com/ci/quick_start/)
-* [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/user/application_security/sast/)
-* [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/topics/autodevops/requirements/)
-* [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/user/clusters/agent/)
-* [Set up protected environments](https://docs.gitlab.com/ci/environments/protected_environments/)
+Nuevas dependencias externas registran su probe con el token multi-proveedor READINESS_PROBES definido en `src/health/readiness.ts`.
 
-***
+## Independencia del repositorio
 
-# Editing this README
+npm run check-boundaries (`scripts/check-boundaries.js`) falla si:
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+- algún import en `src/`, `test/` o `scripts/` sale de la raíz del repositorio o referencia ocr-service, paperless-legacy o las PoCs;
+- package.json declara dependencias con especificadores file, link, workspace, rutas o URLs en lugar de rangos de registro.
 
-## Suggestions for a good README
+La verificación forma parte de npm run lint y corre también como prueba unitaria.
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Ramas
 
-## Name
-Choose a self-explaining name for your project.
+Git Flow (ADR-0004): main recibe merges de release, develop es la rama de integración y el trabajo nuevo va en feature/<nombre> con Merge Request hacia develop.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## Referencias
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+- ADR-0007 y diseño C3-1: ocr-service/docs/adr/0007-acl-servicio-repositorio-independiente.md y ocr-service/docs/arquitectura-c3-fase1.md (repositorio ocr-service).
+- Contrato del plugin: paperless-legacy/src/paperless_acl_parser/parser.py.
