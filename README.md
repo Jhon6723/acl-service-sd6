@@ -50,6 +50,42 @@ Toda la configuración llega por variables de entorno y se valida al arrancar; u
 
 Las credenciales client-credentials del alcance ocr y la configuración de object storage se integrarán con las issues ocr-service#42 y ocr-service#45; `.env.example` reserva sus nombres como comentarios.
 
+## Contrato del plugin: POST /acl/v1/parse
+
+Único endpoint público. Llamada síncrona del plugin delgado de paperless-legacy; la ACL encapsula el ciclo asíncrono del job OCR.
+
+### Request
+
+| Campo | Tipo | Requerido | Descripción |
+| --- | --- | --- | --- |
+| filename | string | Sí | Nombre del documento. |
+| mime_type | string | Sí | Tipo/subtipo del documento. |
+| document_base64 | string | Sí | Documento completo en base64. |
+| options | object | No | ocr_mode, language, produce_archive y opciones extra passthrough. |
+| external_reference | string | No | Referencia de trazabilidad del legado; no es una identidad autenticada. |
+| correlation_id | string | No | Correlación de extremo a extremo. |
+
+### Response 200
+
+| Campo | Tipo | Descripción |
+| --- | --- | --- |
+| job_id | string | Identificador del job OCR. |
+| text | string | Texto extraído. |
+| archive_base64 | string o null | PDF buscable en base64, o null si no se produjo. |
+| page_count | number o null | Páginas procesadas. |
+| warnings | string[] | Advertencias del motor. |
+
+### Errores
+
+Sobre estable { error: { code, message } }. Códigos: INVALID_REQUEST (400), FILE_TOO_LARGE (413), UNSUPPORTED_MEDIA_TYPE, ENCRYPTED_PDF, INTERNAL (502), ENGINE_UNAVAILABLE (503), OCR_TIMEOUT (504), UNAUTHORIZED (401). Un timeout siempre es OCR_TIMEOUT; una respuesta remota inválida o un fallo no clasificado es un error explícito, nunca un éxito vacío.
+
+### Correlación y seguridad
+
+- La cabecera x-correlation-id tiene precedencia sobre correlation_id del body; si difieren, gana la cabecera y la discrepancia se registra. Si falta, se genera un UUID.
+- Autenticación interina con bearer estático (scope acl entrante: ACL_BEARER_TOKEN; scope ocr saliente: OCR_BEARER_TOKEN) hasta que ocr-service#42 entregue JWT/JWKS. Sin token configurado el servidor rechaza las llamadas: no hay bypass de autenticación.
+- Claim check (ADR-0009): el binario se sube a object storage y el contrato OCR solo transporta artifact_ref; el resultado vuelve por referencia y la ACL lo resuelve antes de responder al plugin.
+- El polling vive dentro del presupuesto ACL_TIMEOUT_MS incluyendo las llamadas HTTP; agotado, devuelve OCR_TIMEOUT. La creación del job no se reintenta automáticamente sin garantía de idempotencia publicada.
+
 ## Health checks
 
 | Endpoint | Semántica |
