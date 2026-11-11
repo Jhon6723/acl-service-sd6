@@ -21,6 +21,8 @@ describe('loadConfig', () => {
       aclTimeoutMs: 120_000,
       aclPollIntervalMs: 2_000,
       ocrMaxFileBytes: 20 * 1024 * 1024,
+      aclBearerToken: null,
+      ocrBearerToken: null,
     });
   });
 
@@ -38,7 +40,19 @@ describe('loadConfig', () => {
       aclTimeoutMs: 90_000,
       aclPollIntervalMs: 1_500,
       ocrMaxFileBytes: 1_048_576,
+      aclBearerToken: null,
+      ocrBearerToken: null,
     });
+  });
+
+  it('reads the interim bearer tokens when present', () => {
+    const config = loadConfig({
+      ...BASE_ENV,
+      ACL_BEARER_TOKEN: 'inbound',
+      OCR_BEARER_TOKEN: 'outbound',
+    });
+    expect(config.aclBearerToken).toBe('inbound');
+    expect(config.ocrBearerToken).toBe('outbound');
   });
 
   it('requires OCR_API_URL', () => {

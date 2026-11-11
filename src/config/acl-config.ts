@@ -17,6 +17,18 @@ export interface AclConfig {
   aclPollIntervalMs: number;
   /** Maximum decoded document size accepted, in bytes. */
   ocrMaxFileBytes: number;
+  /**
+   * Interim inbound credential for the legacy surface (scope acl), until
+   * JWT/JWKS lands via ocr-service#42. When unset the facade denies all
+   * calls — no silent bypass.
+   */
+  aclBearerToken: string | null;
+  /**
+   * Interim outbound credential toward the OCR API (scope ocr), until
+   * client credentials land via ocr-service#42. When unset, outbound calls
+   * fail explicitly instead of going unauthenticated.
+   */
+  ocrBearerToken: string | null;
 }
 
 export class ConfigError extends Error {
@@ -121,5 +133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     aclTimeoutMs: (timeout as { value: number }).value,
     aclPollIntervalMs: (interval as { value: number }).value,
     ocrMaxFileBytes: (maxBytes as { value: number }).value,
+    aclBearerToken: env.ACL_BEARER_TOKEN?.trim() || null,
+    ocrBearerToken: env.OCR_BEARER_TOKEN?.trim() || null,
   };
 }
