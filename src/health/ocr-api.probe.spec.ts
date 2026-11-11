@@ -7,6 +7,8 @@ const config = (url: string): AclConfig => ({
   aclTimeoutMs: 120_000,
   aclPollIntervalMs: 2_000,
   ocrMaxFileBytes: 1024,
+  aclBearerToken: null,
+  ocrBearerToken: null,
 });
 
 describe('OcrApiConnectivityProbe', () => {
