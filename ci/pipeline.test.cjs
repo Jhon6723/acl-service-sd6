@@ -17,12 +17,12 @@ function workflowRules() {
   const rules = [];
   for (const line of block('workflow').split('\n').slice(1)) {
     if (!line.trim() || line.trim() === 'rules:') continue;
-    const condition = line.match(/^    - if: '([^']+)'$/);
+    const condition = line.match(/^ {4}- if: '([^']+)'$/);
     if (condition) {
       rules.push({ condition: condition[1], when: 'always' });
       continue;
     }
-    const when = line.match(/^      when: (never|always)$/);
+    const when = line.match(/^ {6}when: (never|always)$/);
     assert.ok(when && rules.length, `unsupported workflow syntax: ${line}`);
     rules[rules.length - 1].when = when[1];
   }
@@ -73,7 +73,7 @@ test('publication waits for both blocking test jobs and consumes the candidate d
   assert.match(block('build_image'), /dotenv: candidate\.env/);
   for (const job of ['verify_code', 'smoke_image', 'publish_image']) {
     // No needs or permissive failure rules may bypass the stage barrier.
-    assert.doesNotMatch(block(job), /^  (?:needs|allow_failure|when|rules):/m);
+    assert.doesNotMatch(block(job), /^ {2}(?:needs|allow_failure|when|rules):/m);
     assert.match(block(job), new RegExp(`stage: ${job === 'publish_image' ? 'deploy' : 'test'}`));
   }
   assert.match(block('verify_code'), /npm ci/);
@@ -81,7 +81,7 @@ test('publication waits for both blocking test jobs and consumes the candidate d
     assert.ok(block('verify_code').includes(command));
   }
   for (const job of ['smoke_image', 'publish_image']) {
-    assert.match(block(job), /dependencies:\n    - build_image/);
+    assert.match(block(job), /dependencies:\n {4}- build_image/);
   }
   assert.match(block('publish_image'), /resource_group: registry-publication/);
   assert.match(block('publish_image'), /interruptible: false/);

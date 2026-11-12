@@ -23,4 +23,8 @@ export default tseslint.config(
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
+  {
+    files: ['ci/**/*.cjs'],
+    languageOptions: { globals: { test: 'off' } },
+  },
 );
