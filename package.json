@@ -13,6 +13,7 @@
     "lint": "eslint . && npm run check-boundaries",
     "check-boundaries": "node scripts/check-boundaries.js",
     "test": "jest --runInBand",
+    "test:ci": "node --test ci/*.test.cjs",
     "test:watch": "jest --watch"
   },
   "dependencies": {

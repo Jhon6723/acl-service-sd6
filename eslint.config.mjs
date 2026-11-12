@@ -19,8 +19,12 @@ export default tseslint.config(
     },
   },
   {
-    files: ['scripts/**/*.js', 'jest.config.js', 'test/**/*.ts'],
+    files: ['scripts/**/*.js', 'ci/**/*.cjs', 'jest.config.js', 'test/**/*.ts'],
     languageOptions: { sourceType: 'commonjs' },
     rules: { '@typescript-eslint/no-require-imports': 'off' },
+  },
+  {
+    files: ['ci/**/*.cjs'],
+    languageOptions: { globals: { test: 'off' } },
   },
 );
