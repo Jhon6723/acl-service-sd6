@@ -1,0 +1,13 @@
+services:
+  acl:
+    image: ${ACL_IMAGE:?Define ACL_IMAGE with the published tag or digest}
+    env_file: .env
+    init: true
+    restart: unless-stopped
+    networks:
+      - capstone
+
+networks:
+  capstone:
+    name: capstone-network
+    external: true

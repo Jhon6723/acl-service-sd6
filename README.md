@@ -32,6 +32,7 @@ Desde un checkout aislado (sin clonar ocr-service ni paperless-legacy):
 npm ci          # instala dependencias fijadas por el lockfile
 npm run build   # compila a dist/
 npm test        # pruebas unitarias y e2e
+npm run test:ci # política de pipeline, publicación y smoke con Docker simulado
 npm run lint    # eslint + verificación de frontera entre repositorios
 npm start       # arranca dist/main.js
 ```
@@ -94,6 +95,56 @@ Sobre estable { error: { code, message } }. Códigos: INVALID_REQUEST (400), FIL
 | GET /health/ready | Las dependencias requeridas están disponibles. Ejecuta los probes registrados (hoy: conectividad TCP/HTTP con OCR_API_URL). Devuelve 200 con el detalle por probe, o 503 si alguno falla. |
 
 Nuevas dependencias externas registran su probe con el token multi-proveedor READINESS_PROBES definido en `src/health/readiness.ts`.
+
+## Imagen y pipeline independientes
+
+El Dockerfile utiliza Node.js 22 sobre Debian bookworm-slim y etapas separadas de compilación, instalación de dependencias de producción y ejecución. La imagen final ejecuta dist/main.js con el usuario node, incluye solo dependencias de producción y recibe su configuración al arrancar. `.dockerignore` limita el contexto a los archivos de este servicio; no incorpora secretos, tests, node_modules local ni archivos de otros repositorios.
+
+El HEALTHCHECK y el smoke check consultan únicamente GET /health/live y exigen HTTP 200 con status up. El smoke arranca la candidata con red deshabilitada y una OCR_API_URL sintácticamente válida pero sin servidor. No consulta readiness, no inicia un OCR simulado y no necesita credenciales. Las pruebas de contrato sí usan dobles HTTP locales de OCR.
+
+El pipeline de `.gitlab-ci.yml` adapta el concepto utilizado en paperless-legacy:
+
+| Stage | Job | Resultado |
+| --- | --- | --- |
+| build | build_image | Construye y sube una candidata interna a la ruta ci; entrega su digest mediante candidate.env. |
+| test | verify_code | Ejecuta npm ci, build, lint, pruebas de política CI y las pruebas unitarias/de contrato con cobertura. |
+| test | smoke_image | Arranca la imagen real por digest y comprueba su liveness interno sin acceso a red externa. |
+| deploy | publish_image | Promueve el mismo digest, sin reconstrucción, después de que ambas verificaciones pasen. |
+
+La publicación genera un tag con el SHA completo del commit. El alias develop solo se actualiza desde develop y latest solo desde main; las features y los MRs publican únicamente el tag por SHA. Se admiten ramas y MRs del mismo proyecto, se evitan pipelines duplicados de push/MR y se rechazan los pipelines de MR desde forks. Deploy significa publicación en el Registry, sin despliegue en Azure.
+
+Se necesitan runners Linux amd64 con Docker-in-Docker privilegiado, Buildx y volumen TLS compartido en /certs/client. La configuración usa la etiqueta saas-linux-small-amd64 y las imágenes docker:27.5.1-cli y docker:27.5.1-dind, igual que el legado. El Registry debe estar habilitado; cada job usa CI_REGISTRY_USER y CI_REGISTRY_PASSWORD sin tokens personales. La ruta CI_REGISTRY_IMAGE se normaliza a minúsculas.
+
+En Build > Pipelines se encuentran los logs de los comandos y los artifacts: candidate.env en build_image, cobertura HTML/LCOV y reporte Cobertura en verify_code, y publication.env en publish_image con PUBLISHED_IMAGE y PUBLISHED_IMAGE_DIGEST. El reporte Cobertura alimenta las anotaciones de cobertura de GitLab; los resultados de pruebas están en el log del job. Los artifacts se conservan una semana. Una candidata en la ruta ci todavía no es un artefacto validado para consumo.
+
+### Consumo de la imagen privada
+
+Usar un deploy token del proyecto con alcance read_registry, proporcionado por quien administra GitLab. No se crea ni se incluye un token en este repositorio. Docker solicita su secreto de manera interactiva:
+
+```bash
+docker login registry.gitlab.com --username usuario_del_deploy_token
+
+# Copiar PUBLISHED_IMAGE_DIGEST del artifact publication.env.
+# La ruta y el digest siguientes son un ejemplo; sustituir el digest completo.
+export ACL_IMAGE='registry.gitlab.com/jala-university1/cohort-3/es.cssd-365.ga.t2.26.m2/se/group-01/acl-service@sha256:DIGEST_PUBLICADO'
+docker pull "$ACL_IMAGE"
+cp .env.example .env
+```
+
+Completar `.env` con OCR_API_URL=http://ocr-api:3001 y las credenciales interinas ACL_BEARER_TOKEN y OCR_BEARER_TOKEN cuando se vaya a usar el endpoint parse. Mantener PORT=3000 para los ejemplos. No incorporar `.env` a Git ni a la imagen.
+
+`compose.image.yml` consume exclusivamente la imagen publicada, sin compilar ni montar código. Usa la misma red externa que el stack legado:
+
+```bash
+# Crear una sola vez si todavía no existe.
+docker network create capstone-network
+docker compose -f compose.image.yml up -d
+docker compose -f compose.image.yml exec acl node healthcheck.cjs
+```
+
+Los stacks de Paperless y de la API OCR deben unirse a capstone-network. Paperless accede a la ACL mediante PAPERLESS_ACL_URL=http://acl:3000; configurar explícitamente ese valor porque el Compose actual del legado propone el puerto 3010. La API OCR debe resolver como ocr-api en el puerto configurado en OCR_API_URL. PAPERLESS_ACL_TOKEN debe coincidir con ACL_BEARER_TOKEN y PAPERLESS_ACL_TIMEOUT debe superar el presupuesto ACL_TIMEOUT_MS expresado en segundos, por ejemplo 150 frente a 120. El Compose de la ACL no publica puertos del host ni exige que OCR esté disponible para arrancar.
+
+La conexión por red no acredita la integración completa: JWT/JWKS, object storage, Circuit Breaker y E2E mantienen sus issues propias. El procedimiento detallado y los límites de verificación están en [docs/pipeline-ci-cd.md](docs/pipeline-ci-cd.md).
 
 ## Independencia del repositorio
 
