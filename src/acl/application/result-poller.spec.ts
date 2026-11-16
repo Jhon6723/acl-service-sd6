@@ -42,6 +42,7 @@ describe('ResultPoller', () => {
   it('returns when the job reaches SUCCEEDED', async () => {
     const poller = new ResultPoller(
       clientWith([
+        statusView(JobStatus.Pending),
         statusView(JobStatus.Queued),
         statusView(JobStatus.Processing),
         statusView(JobStatus.Succeeded),
