@@ -40,10 +40,11 @@ export class OcrHttpClient implements OcrApiClient {
       '/v1/ocr/jobs',
       request,
       ctx,
+      202,
     );
     return this.requireShape<CreateJobResponse>(body, 'job creation', (b) => {
       const r = b as Partial<CreateJobResponse>;
-      return typeof r.job_id === 'string' &&
+      return typeof r.job_id === 'string' && r.job_id.trim().length > 0 &&
         typeof r.status === 'string' &&
         Object.values(JobStatus).includes(r.status as JobStatus)
         ? (r as CreateJobResponse)
@@ -57,13 +58,13 @@ export class OcrHttpClient implements OcrApiClient {
   ): Promise<JobStatusView> {
     const body = await this.request<unknown>(
       'GET',
-      `/v1/ocr/jobs/${jobId}`,
+      `/v1/ocr/jobs/${encodeURIComponent(jobId)}`,
       undefined,
       ctx,
     );
     return this.requireShape<JobStatusView>(body, 'job status', (b) => {
       const r = b as Partial<JobStatusView>;
-      return typeof r.job_id === 'string' &&
+      return r.job_id === jobId &&
         typeof r.status === 'string' &&
         Object.values(JobStatus).includes(r.status as JobStatus)
         ? (r as JobStatusView)
@@ -77,13 +78,14 @@ export class OcrHttpClient implements OcrApiClient {
   ): Promise<JobResultView> {
     const body = await this.request<unknown>(
       'GET',
-      `/v1/ocr/jobs/${jobId}/result`,
+      `/v1/ocr/jobs/${encodeURIComponent(jobId)}/result`,
       undefined,
       ctx,
     );
     return this.requireShape<JobResultView>(body, 'job result', (b) => {
       const r = b as Partial<JobResultView>;
-      return typeof r.job_id === 'string' && typeof r.text === 'string'
+      return r.job_id === jobId && r.status === JobStatus.Succeeded &&
+        typeof r.text === 'string'
         ? { artifacts: [], warnings: [], page_count: null, result_ref: null, ...r } as JobResultView
         : null;
     });
@@ -94,6 +96,7 @@ export class OcrHttpClient implements OcrApiClient {
     path: string,
     body: unknown,
     ctx?: RequestContext,
+    expectedStatus = 200,
   ): Promise<T> {
     const token = await this.tokens.getAccessToken();
     const headers: Record<string, string> = {
@@ -123,11 +126,22 @@ export class OcrHttpClient implements OcrApiClient {
     }
     const parsed: unknown = await response.json().catch(() => null);
     if (!response.ok) {
-      const err = (parsed as ApiErrorBody | null)?.error;
+      const err = parsed as ApiErrorBody | null;
+      const code = err?.error_code ?? err?.error?.code;
+      const message = err?.message ?? err?.error?.message;
       throw new AclError(
         response.status,
-        stableErrorCode(err?.code),
-        err?.message ?? `OCR API returned ${response.status}`,
+        stableErrorCode(code),
+        typeof message === 'string' && message.trim()
+          ? message
+          : `OCR API returned ${response.status}`,
+      );
+    }
+    if (response.status !== expectedStatus) {
+      throw new AclError(
+        502,
+        OcrErrorCode.Internal,
+        `OCR API returned ${response.status}; expected ${expectedStatus}`,
       );
     }
     return parsed as T;
@@ -138,7 +152,9 @@ export class OcrHttpClient implements OcrApiClient {
     what: string,
     guard: (b: unknown) => T | null,
   ): T {
-    const value = guard(body);
+    const value = body !== null && typeof body === 'object' && !Array.isArray(body)
+      ? guard(body)
+      : null;
     if (value === null) {
       throw new AclError(
         502,

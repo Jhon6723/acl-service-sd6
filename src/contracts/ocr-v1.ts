@@ -19,6 +19,7 @@
  */
 
 export enum JobStatus {
+  Pending = 'PENDING',
   Queued = 'QUEUED',
   Processing = 'PROCESSING',
   Succeeded = 'SUCCEEDED',
@@ -90,6 +91,9 @@ export interface JobResultView {
 
 /** Shared error envelope: { error: { code, message } }. */
 export interface ApiErrorBody {
+  statusCode?: number;
+  error_code?: string;
+  message?: string;
   error?: {
     code?: string;
     message?: string;
