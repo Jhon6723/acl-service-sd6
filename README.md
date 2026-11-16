@@ -80,6 +80,14 @@ Las credenciales client-credentials del alcance ocr y la configuración de objec
 
 Sobre estable { error: { code, message } }. Códigos: INVALID_REQUEST (400), FILE_TOO_LARGE (413), UNSUPPORTED_MEDIA_TYPE, ENCRYPTED_PDF, INTERNAL (502), ENGINE_UNAVAILABLE (503), OCR_TIMEOUT (504), UNAUTHORIZED (401). Un timeout siempre es OCR_TIMEOUT; una respuesta remota inválida o un fallo no clasificado es un error explícito, nunca un éxito vacío.
 
+### Compatibilidad HTTP OCR v1 (#52)
+
+La API OCR publica errores con statusCode, error_code y message; la superficie del plugin conserva su sobre error con code y message. El cliente traduce ambos modelos sin imponer el envelope de la ACL al OCR. Se mantiene compatibilidad con el sobre anidado utilizado por los dobles HTTP anteriores.
+
+La creación exige HTTP 202 e identificador no vacío. El polling admite PENDING además de QUEUED/PROCESSING y verifica que estado y resultado pertenezcan al job solicitado. Un payload nulo o un resultado de otro job se rechaza como respuesta remota inválida.
+
+Las regresiones del cliente en `src/adapters/ocr-api/ocr-api.http-client.spec.ts` usan fetch simulado; no se presentan como prueba de dos aplicaciones desplegadas ni sustituyen el ensayo integral.
+
 ### Correlación y seguridad
 
 - La cabecera x-correlation-id tiene precedencia sobre correlation_id del body; si difieren, gana la cabecera y la discrepancia se registra. Si falta, se genera un UUID.
