@@ -55,6 +55,7 @@ export class ResultPoller {
         );
       }
       if (
+        status.status !== JobStatus.Pending &&
         status.status !== JobStatus.Queued &&
         status.status !== JobStatus.Processing
       ) {
