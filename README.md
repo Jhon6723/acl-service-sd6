@@ -57,8 +57,13 @@ Toda la configuración llega por variables de entorno y se valida al arrancar; u
 | OCR_OAUTH_SCOPE | No | ocr | Scope solicitado en los tokens salientes. |
 | OCR_OAUTH_REFRESH_MARGIN_MS | No | 15000 | Antelación al vencimiento con la que se renueva el token cacheado. |
 | OCR_BEARER_TOKEN | Fallback local | — | Token estático de salida solo cuando OAuth2 no está configurado; no es un camino de producción. |
+| S3_ENDPOINT | Para storage | — | Endpoint S3-compatible del claim check (ADR-0009); exige bucket y credenciales. Sin él el placeholder responde ENGINE_UNAVAILABLE. |
+| S3_BUCKET | Para storage | — | Bucket compartido; el compose de ocr-service lo crea como `ocr-artifacts`. |
+| S3_ACCESS_KEY / S3_SECRET_KEY | Para storage | — | Credenciales del almacenamiento. |
+| S3_REGION | No | us-east-1 | Región de firma; MinIO la ignora. |
+| S3_FORCE_PATH_STYLE | No | true | Path-style para almacenes autoalojados; `false` con S3 gestionado virtual-hosted. |
 
-La configuración de object storage se integrará con la issue ocr-service#45. La suite `test/keycloak.e2e-spec.ts` corre contra un IdP real solo cuando se exportan `KEYCLOAK_ISSUER`, `KEYCLOAK_PLUGIN_CLIENT_ID`, `KEYCLOAK_PLUGIN_CLIENT_SECRET`, `KEYCLOAK_ACL_CLIENT_ID` y `KEYCLOAK_ACL_CLIENT_SECRET`; sin ellas se omite.
+La suite `test/keycloak.e2e-spec.ts` corre contra un IdP real solo cuando se exportan `KEYCLOAK_ISSUER`, `KEYCLOAK_PLUGIN_CLIENT_ID`, `KEYCLOAK_PLUGIN_CLIENT_SECRET`, `KEYCLOAK_ACL_CLIENT_ID` y `KEYCLOAK_ACL_CLIENT_SECRET`; sin ellas se omite.
 
 ## Contrato del plugin: POST /acl/v1/parse
 
