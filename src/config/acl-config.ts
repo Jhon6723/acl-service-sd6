@@ -18,17 +18,30 @@ export interface AclConfig {
   /** Maximum decoded document size accepted, in bytes. */
   ocrMaxFileBytes: number;
   /**
-   * Interim inbound credential for the legacy surface (scope acl), until
-   * JWT/JWKS lands via ocr-service#42. When unset the facade denies all
-   * calls — no silent bypass.
-   */
-  aclBearerToken: string | null;
-  /**
-   * Interim outbound credential toward the OCR API (scope ocr), until
-   * client credentials land via ocr-service#42. When unset, outbound calls
-   * fail explicitly instead of going unauthenticated.
+   * Interim outbound credential toward the OCR API (scope ocr). Used only
+   * when OAuth2 client credentials are not configured — a local/dev
+   * fallback, not a production path. When unset, outbound calls fail
+   * explicitly instead of going unauthenticated.
    */
   ocrBearerToken: string | null;
+  /** Issuer of inbound JWTs (Keycloak realm, ADR-0012). */
+  aclJwtIssuer: string | null;
+  /** Required audience of inbound JWTs. Default acl-api. */
+  aclJwtAudience: string;
+  /** Remote JWKS endpoint for inbound signature validation. */
+  aclJwtJwksUrl: string | null;
+  /** Inline JWKS JSON for the local validation mode (tests/CI). */
+  aclJwtJwksJson: string | null;
+  /** OAuth2 token endpoint for outbound calls to the OCR API. */
+  ocrOauthTokenUrl: string | null;
+  /** OAuth2 client id for outbound calls. */
+  ocrOauthClientId: string | null;
+  /** OAuth2 client secret for outbound calls. */
+  ocrOauthClientSecret: string | null;
+  /** Scope requested on outbound tokens. Default ocr. */
+  ocrOauthScope: string;
+  /** Milliseconds before expiry at which the cached token is renewed. */
+  ocrOauthRefreshMarginMs: number;
   /**
    * ADR-0008 circuit breaker: failure percentage over the rolling window
    * that trips each outbound breaker (OCR API, object storage).
@@ -61,6 +74,9 @@ const DEFAULTS = {
   aclCbErrorThresholdPct: 50,
   aclCbVolumeThreshold: 5,
   aclCbResetTimeoutMs: 30_000,
+  aclJwtAudience: 'acl-api',
+  ocrOauthScope: 'ocr',
+  ocrOauthRefreshMarginMs: 15_000,
 } as const;
 
 type Parsed = { value: number } | { problem: string };
@@ -142,10 +158,102 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     DEFAULTS.aclCbResetTimeoutMs,
     1,
   );
+  const refreshMargin = readInt(
+    env,
+    'OCR_OAUTH_REFRESH_MARGIN_MS',
+    DEFAULTS.ocrOauthRefreshMarginMs,
+    0,
+  );
 
-  const problems = [url, port, timeout, interval, maxBytes, cbThreshold, cbVolume, cbReset]
+  const problems = [
+    url,
+    port,
+    timeout,
+    interval,
+    maxBytes,
+    cbThreshold,
+    cbVolume,
+    cbReset,
+    refreshMargin,
+  ]
     .filter((r): r is { problem: string } => 'problem' in r)
     .map((r) => r.problem);
+
+  const jwtIssuer = env.ACL_JWT_ISSUER?.trim() || null;
+  const jwtJwksUrl = env.ACL_JWT_JWKS_URL?.trim() || null;
+  const jwtJwksJson = env.ACL_JWT_JWKS_JSON?.trim() || null;
+
+  if (jwtIssuer || jwtJwksUrl || jwtJwksJson) {
+    if (!jwtIssuer) {
+      problems.push(
+        'ACL_JWT_ISSUER is required when ACL_JWT_JWKS_URL or ACL_JWT_JWKS_JSON is set',
+      );
+    }
+    if (!jwtJwksUrl && !jwtJwksJson) {
+      problems.push(
+        'ACL_JWT_JWKS_URL or ACL_JWT_JWKS_JSON is required when ACL_JWT_ISSUER is set',
+      );
+    }
+    if (jwtJwksJson) {
+      try {
+        const parsed: unknown = JSON.parse(jwtJwksJson);
+        if (
+          typeof parsed !== 'object' ||
+          parsed === null ||
+          !Array.isArray((parsed as { keys?: unknown }).keys)
+        ) {
+          problems.push(
+            'ACL_JWT_JWKS_JSON must be a JWKS JSON document with a keys array',
+          );
+        }
+      } catch {
+        problems.push('ACL_JWT_JWKS_JSON is not valid JSON');
+      }
+    }
+    if (jwtJwksUrl) {
+      try {
+        const jwksUrl = new URL(jwtJwksUrl);
+        if (jwksUrl.protocol !== 'http:' && jwksUrl.protocol !== 'https:') {
+          problems.push('ACL_JWT_JWKS_URL must use the http or https scheme');
+        }
+      } catch {
+        problems.push('ACL_JWT_JWKS_URL is not a valid URL');
+      }
+    }
+  }
+
+  const oauthTokenUrl = env.OCR_OAUTH_TOKEN_URL?.trim() || null;
+  const oauthClientId = env.OCR_OAUTH_CLIENT_ID?.trim() || null;
+  const oauthClientSecret = env.OCR_OAUTH_CLIENT_SECRET?.trim() || null;
+
+  if (oauthTokenUrl || oauthClientId || oauthClientSecret) {
+    if (!oauthTokenUrl) {
+      problems.push(
+        'OCR_OAUTH_TOKEN_URL is required when OAuth2 client credentials are set',
+      );
+    } else {
+      try {
+        const tokenUrl = new URL(oauthTokenUrl);
+        if (tokenUrl.protocol !== 'http:' && tokenUrl.protocol !== 'https:') {
+          problems.push(
+            'OCR_OAUTH_TOKEN_URL must use the http or https scheme',
+          );
+        }
+      } catch {
+        problems.push('OCR_OAUTH_TOKEN_URL is not a valid URL');
+      }
+    }
+    if (!oauthClientId) {
+      problems.push(
+        'OCR_OAUTH_CLIENT_ID is required when OAuth2 is configured',
+      );
+    }
+    if (!oauthClientSecret) {
+      problems.push(
+        'OCR_OAUTH_CLIENT_SECRET is required when OAuth2 is configured',
+      );
+    }
+  }
 
   if (
     'value' in timeout &&
@@ -167,8 +275,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     aclTimeoutMs: (timeout as { value: number }).value,
     aclPollIntervalMs: (interval as { value: number }).value,
     ocrMaxFileBytes: (maxBytes as { value: number }).value,
-    aclBearerToken: env.ACL_BEARER_TOKEN?.trim() || null,
     ocrBearerToken: env.OCR_BEARER_TOKEN?.trim() || null,
+    aclJwtIssuer: jwtIssuer,
+    aclJwtAudience: env.ACL_JWT_AUDIENCE?.trim() || DEFAULTS.aclJwtAudience,
+    aclJwtJwksUrl: jwtJwksUrl,
+    aclJwtJwksJson: jwtJwksJson,
+    ocrOauthTokenUrl: oauthTokenUrl,
+    ocrOauthClientId: oauthClientId,
+    ocrOauthClientSecret: oauthClientSecret,
+    ocrOauthScope: env.OCR_OAUTH_SCOPE?.trim() || DEFAULTS.ocrOauthScope,
+    ocrOauthRefreshMarginMs: (refreshMargin as { value: number }).value,
     aclCbErrorThresholdPct: (cbThreshold as { value: number }).value,
     aclCbVolumeThreshold: (cbVolume as { value: number }).value,
     aclCbResetTimeoutMs: (cbReset as { value: number }).value,

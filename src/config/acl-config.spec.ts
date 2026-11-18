@@ -21,8 +21,16 @@ describe('loadConfig', () => {
       aclTimeoutMs: 120_000,
       aclPollIntervalMs: 2_000,
       ocrMaxFileBytes: 20 * 1024 * 1024,
-      aclBearerToken: null,
       ocrBearerToken: null,
+      aclJwtIssuer: null,
+      aclJwtAudience: 'acl-api',
+      aclJwtJwksUrl: null,
+      aclJwtJwksJson: null,
+      ocrOauthTokenUrl: null,
+      ocrOauthClientId: null,
+      ocrOauthClientSecret: null,
+      ocrOauthScope: 'ocr',
+      ocrOauthRefreshMarginMs: 15_000,
       aclCbErrorThresholdPct: 50,
       aclCbVolumeThreshold: 5,
       aclCbResetTimeoutMs: 30_000,
@@ -46,22 +54,54 @@ describe('loadConfig', () => {
       aclTimeoutMs: 90_000,
       aclPollIntervalMs: 1_500,
       ocrMaxFileBytes: 1_048_576,
-      aclBearerToken: null,
       ocrBearerToken: null,
+      aclJwtIssuer: null,
+      aclJwtAudience: 'acl-api',
+      aclJwtJwksUrl: null,
+      aclJwtJwksJson: null,
+      ocrOauthTokenUrl: null,
+      ocrOauthClientId: null,
+      ocrOauthClientSecret: null,
+      ocrOauthScope: 'ocr',
+      ocrOauthRefreshMarginMs: 15_000,
       aclCbErrorThresholdPct: 75,
       aclCbVolumeThreshold: 10,
       aclCbResetTimeoutMs: 45_000,
     });
   });
 
-  it('reads the interim bearer tokens when present', () => {
+  it('reads the local outbound fallback token when present', () => {
     const config = loadConfig({
       ...BASE_ENV,
-      ACL_BEARER_TOKEN: 'inbound',
       OCR_BEARER_TOKEN: 'outbound',
     });
-    expect(config.aclBearerToken).toBe('inbound');
     expect(config.ocrBearerToken).toBe('outbound');
+  });
+
+  it('validates the JWT key material shape', () => {
+    expect(
+      problemsOf({ ...BASE_ENV, ACL_JWT_JWKS_JSON: '{not json' }).join('\n'),
+    ).toContain('ACL_JWT_ISSUER is required');
+    expect(
+      problemsOf({ ...BASE_ENV, ACL_JWT_ISSUER: 'http://iss/realms/x' }).join(
+        '\n',
+      ),
+    ).toContain('ACL_JWT_JWKS_URL or ACL_JWT_JWKS_JSON is required');
+    expect(
+      problemsOf({
+        ...BASE_ENV,
+        ACL_JWT_ISSUER: 'http://iss/realms/x',
+        ACL_JWT_JWKS_JSON: '{not json',
+      }).join('\n'),
+    ).toContain('ACL_JWT_JWKS_JSON is not valid JSON');
+  });
+
+  it('requires client id and secret when the OAuth2 endpoint is set', () => {
+    expect(
+      problemsOf({ ...BASE_ENV, OCR_OAUTH_TOKEN_URL: 'http://kc/token' }).join(
+        '\n',
+      ),
+    ).toContain('OCR_OAUTH_CLIENT_ID is required');
   });
 
   it('requires OCR_API_URL', () => {

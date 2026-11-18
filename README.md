@@ -48,8 +48,17 @@ Toda la configuración llega por variables de entorno y se valida al arrancar; u
 | ACL_TIMEOUT_MS | No | 120000 | Presupuesto total de una llamada parse: creación del job, polling y obtención del resultado. |
 | ACL_POLL_INTERVAL_MS | No | 2000 | Intervalo entre consultas de estado del job; debe ser menor que ACL_TIMEOUT_MS. |
 | OCR_MAX_FILE_BYTES | No | 20971520 | Tamaño máximo del documento decodificado en bytes; el exceso se rechaza con FILE_TOO_LARGE antes de llamar a la API. |
+| ACL_JWT_ISSUER | Cuando hay JWKS | — | Issuer del realm Keycloak que firma los tokens entrantes (ADR-0012). |
+| ACL_JWT_AUDIENCE | No | acl-api | Audience exigida en los tokens entrantes. |
+| ACL_JWT_JWKS_URL | Una de las dos | — | Endpoint JWKS remoto para validar la firma (Keycloak en compose o producción). |
+| ACL_JWT_JWKS_JSON | Una de las dos | — | Documento JWKS embebido para el modo local de pruebas; la validación de firma, issuer, audience, expiración y scope sigue siendo real. |
+| OCR_OAUTH_TOKEN_URL | Para OAuth2 | — | Endpoint de tokens OAuth2 para las llamadas salientes a la API OCR; exige client id y secret. |
+| OCR_OAUTH_CLIENT_ID / OCR_OAUTH_CLIENT_SECRET | Para OAuth2 | — | Credenciales del cliente confidencial acl-service (scope ocr). |
+| OCR_OAUTH_SCOPE | No | ocr | Scope solicitado en los tokens salientes. |
+| OCR_OAUTH_REFRESH_MARGIN_MS | No | 15000 | Antelación al vencimiento con la que se renueva el token cacheado. |
+| OCR_BEARER_TOKEN | Fallback local | — | Token estático de salida solo cuando OAuth2 no está configurado; no es un camino de producción. |
 
-Las credenciales client-credentials del alcance ocr y la configuración de object storage se integrarán con las issues ocr-service#42 y ocr-service#45; `.env.example` reserva sus nombres como comentarios.
+La configuración de object storage se integrará con la issue ocr-service#45. La suite `test/keycloak.e2e-spec.ts` corre contra un IdP real solo cuando se exportan `KEYCLOAK_ISSUER`, `KEYCLOAK_PLUGIN_CLIENT_ID`, `KEYCLOAK_PLUGIN_CLIENT_SECRET`, `KEYCLOAK_ACL_CLIENT_ID` y `KEYCLOAK_ACL_CLIENT_SECRET`; sin ellas se omite.
 
 ## Contrato del plugin: POST /acl/v1/parse
 
