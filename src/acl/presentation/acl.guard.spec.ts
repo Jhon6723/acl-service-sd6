@@ -11,6 +11,9 @@ const config = (token: string | null): AclConfig => ({
   ocrMaxFileBytes: 1024,
   aclBearerToken: token,
   ocrBearerToken: null,
+  aclCbErrorThresholdPct: 50,
+  aclCbVolumeThreshold: 5,
+  aclCbResetTimeoutMs: 30_000,
 });
 
 const ctx = (authorization?: string): ExecutionContext =>

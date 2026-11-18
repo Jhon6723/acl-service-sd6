@@ -1,10 +1,15 @@
 import { Module } from '@nestjs/common';
 import { ACCESS_TOKEN_PROVIDER } from '../adapters/tokens/access-token.provider';
 import { ARTIFACT_STORAGE } from '../adapters/storage/artifact-storage';
+import { createAclBreaker } from '../adapters/circuit-breaker/acl-circuit-breaker';
+import { CircuitBreakerArtifactStorage } from '../adapters/circuit-breaker/circuit-breaker-artifact-storage';
+import { CircuitBreakerOcrApiClient } from '../adapters/circuit-breaker/circuit-breaker-ocr-api.client';
 import { EnvAccessTokenProvider } from '../adapters/tokens/env-access-token.provider';
 import { OcrHttpClient } from '../adapters/ocr-api/ocr-api.http-client';
 import { OCR_API_CLIENT } from '../adapters/ocr-api/ocr-api.client';
 import { UnconfiguredArtifactStorage } from '../adapters/storage/unconfigured-artifact-storage';
+import { AclConfig } from '../config/acl-config';
+import { ACL_CONFIG } from '../config/config.module';
 import { AclController } from './presentation/acl.controller';
 import { AclScopeGuard } from './presentation/acl.guard';
 import { AclService } from './application/acl.service';
@@ -30,9 +35,32 @@ import { ResultTranslator } from './application/result-translator';
     ResultTranslator,
     EnvAccessTokenProvider,
     OcrHttpClient,
-    { provide: OCR_API_CLIENT, useExisting: OcrHttpClient },
+    UnconfiguredArtifactStorage,
+    {
+      // ADR-0008: one opossum breaker per remote dependency; an open
+      // breaker fails fast with ENGINE_UNAVAILABLE instead of blocking
+      // the whole parse budget.
+      provide: OCR_API_CLIENT,
+      useFactory: (client: OcrHttpClient, config: AclConfig) =>
+        new CircuitBreakerOcrApiClient(
+          client,
+          createAclBreaker('ocr-api', config),
+        ),
+      inject: [OcrHttpClient, ACL_CONFIG],
+    },
     { provide: ACCESS_TOKEN_PROVIDER, useExisting: EnvAccessTokenProvider },
-    { provide: ARTIFACT_STORAGE, useClass: UnconfiguredArtifactStorage },
+    {
+      provide: ARTIFACT_STORAGE,
+      useFactory: (
+        storage: UnconfiguredArtifactStorage,
+        config: AclConfig,
+      ) =>
+        new CircuitBreakerArtifactStorage(
+          storage,
+          createAclBreaker('artifact-storage', config),
+        ),
+      inject: [UnconfiguredArtifactStorage, ACL_CONFIG],
+    },
   ],
 })
 export class AclModule {}

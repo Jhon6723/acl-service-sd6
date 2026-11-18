@@ -29,6 +29,18 @@ export interface AclConfig {
    * fail explicitly instead of going unauthenticated.
    */
   ocrBearerToken: string | null;
+  /**
+   * ADR-0008 circuit breaker: failure percentage over the rolling window
+   * that trips each outbound breaker (OCR API, object storage).
+   */
+  aclCbErrorThresholdPct: number;
+  /**
+   * Minimum calls inside the rolling window before the failure percentage
+   * is evaluated, so a single failure does not open the breaker.
+   */
+  aclCbVolumeThreshold: number;
+  /** Milliseconds an open breaker waits before probing half-open calls. */
+  aclCbResetTimeoutMs: number;
 }
 
 export class ConfigError extends Error {
@@ -46,6 +58,9 @@ const DEFAULTS = {
   aclTimeoutMs: 120_000,
   aclPollIntervalMs: 2_000,
   ocrMaxFileBytes: 20 * 1024 * 1024,
+  aclCbErrorThresholdPct: 50,
+  aclCbVolumeThreshold: 5,
+  aclCbResetTimeoutMs: 30_000,
 } as const;
 
 type Parsed = { value: number } | { problem: string };
@@ -108,8 +123,27 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     1,
   );
   const maxBytes = readInt(env, 'OCR_MAX_FILE_BYTES', DEFAULTS.ocrMaxFileBytes, 1);
+  const cbThreshold = readInt(
+    env,
+    'ACL_CB_ERROR_THRESHOLD_PCT',
+    DEFAULTS.aclCbErrorThresholdPct,
+    1,
+    100,
+  );
+  const cbVolume = readInt(
+    env,
+    'ACL_CB_VOLUME_THRESHOLD',
+    DEFAULTS.aclCbVolumeThreshold,
+    1,
+  );
+  const cbReset = readInt(
+    env,
+    'ACL_CB_RESET_TIMEOUT_MS',
+    DEFAULTS.aclCbResetTimeoutMs,
+    1,
+  );
 
-  const problems = [url, port, timeout, interval, maxBytes]
+  const problems = [url, port, timeout, interval, maxBytes, cbThreshold, cbVolume, cbReset]
     .filter((r): r is { problem: string } => 'problem' in r)
     .map((r) => r.problem);
 
@@ -135,5 +169,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     ocrMaxFileBytes: (maxBytes as { value: number }).value,
     aclBearerToken: env.ACL_BEARER_TOKEN?.trim() || null,
     ocrBearerToken: env.OCR_BEARER_TOKEN?.trim() || null,
+    aclCbErrorThresholdPct: (cbThreshold as { value: number }).value,
+    aclCbVolumeThreshold: (cbVolume as { value: number }).value,
+    aclCbResetTimeoutMs: (cbReset as { value: number }).value,
   };
 }

@@ -23,6 +23,9 @@ describe('loadConfig', () => {
       ocrMaxFileBytes: 20 * 1024 * 1024,
       aclBearerToken: null,
       ocrBearerToken: null,
+      aclCbErrorThresholdPct: 50,
+      aclCbVolumeThreshold: 5,
+      aclCbResetTimeoutMs: 30_000,
     });
   });
 
@@ -33,6 +36,9 @@ describe('loadConfig', () => {
       ACL_TIMEOUT_MS: '90000',
       ACL_POLL_INTERVAL_MS: '1500',
       OCR_MAX_FILE_BYTES: '1048576',
+      ACL_CB_ERROR_THRESHOLD_PCT: '75',
+      ACL_CB_VOLUME_THRESHOLD: '10',
+      ACL_CB_RESET_TIMEOUT_MS: '45000',
     });
     expect(config).toEqual<AclConfig>({
       ocrApiUrl: 'https://ocr.example.com/api',
@@ -42,6 +48,9 @@ describe('loadConfig', () => {
       ocrMaxFileBytes: 1_048_576,
       aclBearerToken: null,
       ocrBearerToken: null,
+      aclCbErrorThresholdPct: 75,
+      aclCbVolumeThreshold: 10,
+      aclCbResetTimeoutMs: 45_000,
     });
   });
 

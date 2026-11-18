@@ -11,6 +11,9 @@ const config = (max: number): AclConfig => ({
   ocrMaxFileBytes: max,
   aclBearerToken: null,
   ocrBearerToken: null,
+  aclCbErrorThresholdPct: 50,
+  aclCbVolumeThreshold: 5,
+  aclCbResetTimeoutMs: 30_000,
 });
 
 const valid = () => ({
