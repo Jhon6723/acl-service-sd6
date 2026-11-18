@@ -8,6 +8,7 @@ import { EnvAccessTokenProvider } from '../adapters/tokens/env-access-token.prov
 import { OAuth2AccessTokenProvider } from '../adapters/tokens/oauth2-access-token.provider';
 import { OcrHttpClient } from '../adapters/ocr-api/ocr-api.http-client';
 import { OCR_API_CLIENT } from '../adapters/ocr-api/ocr-api.client';
+import { S3ArtifactStorage } from '../adapters/storage/s3-artifact-storage';
 import { UnconfiguredArtifactStorage } from '../adapters/storage/unconfigured-artifact-storage';
 import { AclConfig } from '../config/acl-config';
 import { ACL_CONFIG } from '../config/config.module';
@@ -22,8 +23,8 @@ import { ResultTranslator } from './application/result-translator';
 /**
  * Anti-corruption layer: the parse facade components per the C3-1 design.
  * Outbound integrations are bound to ports — the S3-compatible
- * ArtifactStorage arrives with ocr-service#45 and the real token provider
- * with ocr-service#42; doubles only exist in tests.
+ * ArtifactStorage (ADR-0009) and the OAuth2 token provider (ADR-0012) are
+ * selected by environment; doubles only exist in tests.
  */
 @Module({
   controllers: [AclController],
@@ -62,13 +63,16 @@ import { ResultTranslator } from './application/result-translator';
       inject: [ACL_CONFIG],
     },
     {
+      // ADR-0009: S3-compatible claim check when S3_ENDPOINT is configured;
+      // otherwise the placeholder keeps failing explicitly. Either way the
+      // adapter stays behind the artifact-storage breaker (ADR-0008).
       provide: ARTIFACT_STORAGE,
       useFactory: (
-        storage: UnconfiguredArtifactStorage,
+        fallback: UnconfiguredArtifactStorage,
         config: AclConfig,
       ) =>
         new CircuitBreakerArtifactStorage(
-          storage,
+          config.s3Endpoint ? new S3ArtifactStorage(config) : fallback,
           createAclBreaker('artifact-storage', config),
         ),
       inject: [UnconfiguredArtifactStorage, ACL_CONFIG],

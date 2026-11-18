@@ -43,6 +43,21 @@ export interface AclConfig {
   /** Milliseconds before expiry at which the cached token is renewed. */
   ocrOauthRefreshMarginMs: number;
   /**
+   * S3-compatible object storage endpoint for the claim check (ADR-0009).
+   * Absent keeps the unconfigured storage placeholder, which fails
+   * explicitly with ENGINE_UNAVAILABLE on artifact access.
+   */
+  s3Endpoint: string | null;
+  /** Shared bucket for input/output artifacts. */
+  s3Bucket: string | null;
+  /** Storage credentials. */
+  s3AccessKey: string | null;
+  s3SecretKey: string | null;
+  /** Signing region; MinIO ignores it. Default us-east-1. */
+  s3Region: string;
+  /** Path-style addressing for self-hosted stores. Default true. */
+  s3ForcePathStyle: boolean;
+  /**
    * ADR-0008 circuit breaker: failure percentage over the rolling window
    * that trips each outbound breaker (OCR API, object storage).
    */
@@ -77,6 +92,7 @@ const DEFAULTS = {
   aclJwtAudience: 'acl-api',
   ocrOauthScope: 'ocr',
   ocrOauthRefreshMarginMs: 15_000,
+  s3Region: 'us-east-1',
 } as const;
 
 type Parsed = { value: number } | { problem: string };
@@ -255,6 +271,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     }
   }
 
+  const s3Endpoint = env.S3_ENDPOINT?.trim() || null;
+  const s3Bucket = env.S3_BUCKET?.trim() || null;
+  const s3AccessKey = env.S3_ACCESS_KEY?.trim() || null;
+  const s3SecretKey = env.S3_SECRET_KEY?.trim() || null;
+
+  if (s3Endpoint || s3Bucket || s3AccessKey || s3SecretKey) {
+    if (!s3Endpoint) {
+      problems.push(
+        'S3_ENDPOINT is required when S3 storage is partially configured',
+      );
+    } else {
+      try {
+        const s3Url = new URL(s3Endpoint);
+        if (s3Url.protocol !== 'http:' && s3Url.protocol !== 'https:') {
+          problems.push('S3_ENDPOINT must use the http or https scheme');
+        }
+      } catch {
+        problems.push('S3_ENDPOINT is not a valid URL');
+      }
+    }
+    if (!s3Bucket) {
+      problems.push('S3_BUCKET is required when S3 storage is configured');
+    }
+    if (!s3AccessKey || !s3SecretKey) {
+      problems.push(
+        'S3_ACCESS_KEY and S3_SECRET_KEY are required when S3 storage is configured',
+      );
+    }
+  }
+
   if (
     'value' in timeout &&
     'value' in interval &&
@@ -285,6 +331,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AclConfig {
     ocrOauthClientSecret: oauthClientSecret,
     ocrOauthScope: env.OCR_OAUTH_SCOPE?.trim() || DEFAULTS.ocrOauthScope,
     ocrOauthRefreshMarginMs: (refreshMargin as { value: number }).value,
+    s3Endpoint,
+    s3Bucket,
+    s3AccessKey,
+    s3SecretKey,
+    s3Region: env.S3_REGION?.trim() || DEFAULTS.s3Region,
+    s3ForcePathStyle:
+      env.S3_FORCE_PATH_STYLE?.trim().toLowerCase() !== 'false',
     aclCbErrorThresholdPct: (cbThreshold as { value: number }).value,
     aclCbVolumeThreshold: (cbVolume as { value: number }).value,
     aclCbResetTimeoutMs: (cbReset as { value: number }).value,
