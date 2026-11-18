@@ -5,6 +5,7 @@ import { createAclBreaker } from '../adapters/circuit-breaker/acl-circuit-breake
 import { CircuitBreakerArtifactStorage } from '../adapters/circuit-breaker/circuit-breaker-artifact-storage';
 import { CircuitBreakerOcrApiClient } from '../adapters/circuit-breaker/circuit-breaker-ocr-api.client';
 import { EnvAccessTokenProvider } from '../adapters/tokens/env-access-token.provider';
+import { OAuth2AccessTokenProvider } from '../adapters/tokens/oauth2-access-token.provider';
 import { OcrHttpClient } from '../adapters/ocr-api/ocr-api.http-client';
 import { OCR_API_CLIENT } from '../adapters/ocr-api/ocr-api.client';
 import { UnconfiguredArtifactStorage } from '../adapters/storage/unconfigured-artifact-storage';
@@ -34,6 +35,7 @@ import { ResultTranslator } from './application/result-translator';
     ResultPoller,
     ResultTranslator,
     EnvAccessTokenProvider,
+    OAuth2AccessTokenProvider,
     OcrHttpClient,
     UnconfiguredArtifactStorage,
     {
@@ -48,7 +50,17 @@ import { ResultTranslator } from './application/result-translator';
         ),
       inject: [OcrHttpClient, ACL_CONFIG],
     },
-    { provide: ACCESS_TOKEN_PROVIDER, useExisting: EnvAccessTokenProvider },
+    {
+      // ADR-0012: OAuth2 client credentials when OCR_OAUTH_TOKEN_URL is
+      // configured; the env token stays as the local/dev fallback and both
+      // fail closed when unset — no unauthenticated path.
+      provide: ACCESS_TOKEN_PROVIDER,
+      useFactory: (config: AclConfig) =>
+        config.ocrOauthTokenUrl
+          ? new OAuth2AccessTokenProvider(config)
+          : new EnvAccessTokenProvider(config),
+      inject: [ACL_CONFIG],
+    },
     {
       provide: ARTIFACT_STORAGE,
       useFactory: (
