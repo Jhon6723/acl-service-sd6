@@ -31,6 +31,12 @@ describe('loadConfig', () => {
       ocrOauthClientSecret: null,
       ocrOauthScope: 'ocr',
       ocrOauthRefreshMarginMs: 15_000,
+      s3Endpoint: null,
+      s3Bucket: null,
+      s3AccessKey: null,
+      s3SecretKey: null,
+      s3Region: 'us-east-1',
+      s3ForcePathStyle: true,
       aclCbErrorThresholdPct: 50,
       aclCbVolumeThreshold: 5,
       aclCbResetTimeoutMs: 30_000,
@@ -64,6 +70,12 @@ describe('loadConfig', () => {
       ocrOauthClientSecret: null,
       ocrOauthScope: 'ocr',
       ocrOauthRefreshMarginMs: 15_000,
+      s3Endpoint: null,
+      s3Bucket: null,
+      s3AccessKey: null,
+      s3SecretKey: null,
+      s3Region: 'us-east-1',
+      s3ForcePathStyle: true,
       aclCbErrorThresholdPct: 75,
       aclCbVolumeThreshold: 10,
       aclCbResetTimeoutMs: 45_000,
@@ -102,6 +114,47 @@ describe('loadConfig', () => {
         '\n',
       ),
     ).toContain('OCR_OAUTH_CLIENT_ID is required');
+  });
+
+  it('reads the S3 claim-check configuration when fully provided', () => {
+    const config = loadConfig({
+      ...BASE_ENV,
+      S3_ENDPOINT: 'http://localhost:9000',
+      S3_BUCKET: 'ocr-artifacts',
+      S3_ACCESS_KEY: 'minioadmin',
+      S3_SECRET_KEY: 'minioadmin',
+    });
+
+    expect(config).toMatchObject({
+      s3Endpoint: 'http://localhost:9000',
+      s3Bucket: 'ocr-artifacts',
+      s3AccessKey: 'minioadmin',
+      s3SecretKey: 'minioadmin',
+      s3Region: 'us-east-1',
+      s3ForcePathStyle: true,
+    });
+  });
+
+  it('requires bucket and credentials when S3_ENDPOINT is set', () => {
+    const problems = problemsOf({
+      ...BASE_ENV,
+      S3_ENDPOINT: 'http://localhost:9000',
+    }).join('\n');
+
+    expect(problems).toContain('S3_BUCKET is required');
+    expect(problems).toContain('S3_ACCESS_KEY and S3_SECRET_KEY are required');
+  });
+
+  it('requires S3_ENDPOINT when only the bucket is set', () => {
+    expect(
+      problemsOf({ ...BASE_ENV, S3_BUCKET: 'ocr-artifacts' }).join('\n'),
+    ).toContain('S3_ENDPOINT is required');
+  });
+
+  it('rejects a malformed S3_ENDPOINT', () => {
+    expect(
+      problemsOf({ ...BASE_ENV, S3_ENDPOINT: 'not a url' }).join('\n'),
+    ).toContain('S3_ENDPOINT is not a valid URL');
   });
 
   it('requires OCR_API_URL', () => {
