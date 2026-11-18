@@ -4,6 +4,12 @@ import { createServer, IncomingMessage, Server, ServerResponse } from 'http';
 import { AddressInfo } from 'net';
 import { ARTIFACT_STORAGE } from '../src/adapters/storage/artifact-storage';
 import { AppModule } from '../src/app.module';
+import {
+  applyTestAuthEnv,
+  createTestAuth,
+  signTestToken,
+} from './helpers/test-auth';
+import type { TestAuth } from './helpers/test-auth';
 
 /**
  * Facade e2e: the real OCR API is replaced by a stub HTTP server exposing
@@ -137,9 +143,10 @@ describe('POST /acl/v1/parse (e2e)', () => {
   let baseUrl: string;
   let stub: Server;
   let saved: NodeJS.ProcessEnv;
+  let auth: TestAuth;
+  let aclToken: string;
 
   const env = {
-    ACL_BEARER_TOKEN: 'in-tok',
     OCR_BEARER_TOKEN: 'out-tok',
     ACL_TIMEOUT_MS: '400',
     ACL_POLL_INTERVAL_MS: '20',
@@ -151,7 +158,7 @@ describe('POST /acl/v1/parse (e2e)', () => {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        authorization: 'Bearer in-tok',
+        ...(aclToken ? { authorization: `Bearer ${aclToken}` } : {}),
         ...headers,
       },
       body: JSON.stringify(body),
@@ -168,11 +175,14 @@ describe('POST /acl/v1/parse (e2e)', () => {
 
   beforeAll(async () => {
     saved = { ...process.env };
+    auth = await createTestAuth();
+    aclToken = await signTestToken(auth);
     stub = ocrStub();
     await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r));
     Object.assign(process.env, env, {
       OCR_API_URL: `http://127.0.0.1:${(stub.address() as AddressInfo).port}`,
     });
+    applyTestAuthEnv(auth);
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -246,8 +256,19 @@ describe('POST /acl/v1/parse (e2e)', () => {
       body: JSON.stringify(validBody()),
     });
     expect(res.status).toBe(401);
-    const wrong = await parse(validBody(), { authorization: 'Bearer wrong' });
+    const forged = await signTestToken(await createTestAuth());
+    const wrong = await parse(validBody(), {
+      authorization: `Bearer ${forged}`,
+    });
     expect(wrong.status).toBe(401);
+  });
+
+  it('rejects a token issued for the OCR surface: missing acl scope', async () => {
+    const ocrScoped = await signTestToken(auth, { scope: 'ocr' });
+    const res = await parse(validBody(), {
+      authorization: `Bearer ${ocrScoped}`,
+    });
+    expect(res.status).toBe(403);
   });
 
   it('rejects a malformed request with INVALID_REQUEST before calling OCR', async () => {
