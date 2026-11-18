@@ -16,6 +16,9 @@ const config = (over: Partial<AclConfig> = {}): AclConfig => ({
   ocrMaxFileBytes: 1024,
   aclBearerToken: null,
   ocrBearerToken: null,
+  aclCbErrorThresholdPct: 50,
+  aclCbVolumeThreshold: 5,
+  aclCbResetTimeoutMs: 30_000,
   ...over,
 });
 
