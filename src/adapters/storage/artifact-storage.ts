@@ -6,9 +6,14 @@
  */
 export interface ArtifactStorage {
   /** Stores content under the caller-chosen reference key. */
-  put(artifactRef: string, content: Buffer, contentType: string): Promise<void>;
+  put(
+    artifactRef: string,
+    content: Buffer,
+    contentType: string,
+    correlationId?: string,
+  ): Promise<void>;
   /** Resolves a reference back to its content. */
-  get(artifactRef: string): Promise<Buffer>;
+  get(artifactRef: string, correlationId?: string): Promise<Buffer>;
 }
 
 export const ARTIFACT_STORAGE = 'ARTIFACT_STORAGE';

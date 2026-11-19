@@ -2,23 +2,25 @@ import CircuitBreaker from 'opossum';
 import { AclError } from '../../acl/errors';
 import { OcrErrorCode } from '../../contracts/ocr-v1';
 import type { AclConfig } from '../../config/acl-config';
+import { JsonLogger } from '../../logging/json.logger';
+import { runWithLogContext } from '../../logging/log-context';
 
 const BREAKER_OPEN_MESSAGE = 'Breaker is open';
+const logger = new JsonLogger('acl-service');
 
 function logBreakerEvent(
   dependency: string,
   event: string,
   level: 'log' | 'warn',
 ): void {
-  console.log(
-    JSON.stringify({
-      timestamp: new Date().toISOString(),
-      level,
-      service: 'acl-service',
-      dependency,
-      event: `circuit_breaker_${event}`,
-    }),
-  );
+  const entry = { dependency, event: `circuit_breaker_${event}` };
+
+  if (level === 'warn') {
+    logger.warn(entry);
+    return;
+  }
+
+  logger.log(entry);
 }
 
 /** Remote 4xx means the dependency is alive; only real failures trip it. */
@@ -74,16 +76,17 @@ export async function fireOrUnavailable<T>(
     return (await breaker.fire(fn)) as T;
   } catch (error) {
     if (error instanceof Error && error.message === BREAKER_OPEN_MESSAGE) {
-      console.warn(
-        JSON.stringify({
-          timestamp: new Date().toISOString(),
-          level: 'warn',
-          service: 'acl-service',
-          dependency: breaker.name,
-          event: 'circuit_breaker_rejected',
-          correlation_id: correlationId ?? null,
-        }),
-      );
+      const entry = {
+        dependency: breaker.name,
+        event: 'circuit_breaker_rejected',
+      };
+
+      if (correlationId !== undefined) {
+        runWithLogContext({ correlationId }, () => logger.warn(entry));
+      } else {
+        logger.warn(entry);
+      }
+
       throw new AclError(
         503,
         OcrErrorCode.EngineUnavailable,

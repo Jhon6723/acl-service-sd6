@@ -17,11 +17,18 @@ export class ResultTranslator {
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
-  async toLegacy(result: JobResultView): Promise<LegacyParseResponse> {
+  async toLegacy(
+    result: JobResultView,
+    correlationId?: string,
+  ): Promise<LegacyParseResponse> {
     const archiveRef =
       result.artifacts.find((a) => a.kind === 'searchable_pdf')
         ?.artifact_ref ?? result.result_ref;
-    const archive = archiveRef ? await this.storage.get(archiveRef) : null;
+    const archive = archiveRef
+      ? correlationId === undefined
+        ? await this.storage.get(archiveRef)
+        : await this.storage.get(archiveRef, correlationId)
+      : null;
     return {
       job_id: result.job_id,
       text: result.text ?? '',
