@@ -12,6 +12,7 @@ import { LegacyParseRequest } from '../../contracts/legacy';
 import { AclScopeGuard } from './acl.guard';
 import { AclService } from '../application/acl.service';
 import { AclError } from '../errors';
+import { runWithLogContext } from '../../logging/log-context';
 
 /**
  * Legacy-facing surface of the ACL. The thin plugin calls POST
@@ -39,19 +40,21 @@ export class AclController {
       headerCorrelation,
       body?.correlation_id,
     );
-    try {
-      return await this.acl.parse(body, correlationId);
-    } catch (e) {
-      if (e instanceof AclError) {
-        this.logger.warn({
-          message: 'parse failed',
-          correlationId,
-          code: e.code,
-          httpStatus: e.httpStatus,
-        });
+
+    return runWithLogContext({ correlationId }, async () => {
+      try {
+        return await this.acl.parse(body, correlationId);
+      } catch (e) {
+        if (e instanceof AclError) {
+          this.logger.warn({
+            message: 'parse failed',
+            code: e.code,
+            httpStatus: e.httpStatus,
+          });
+        }
+        throw e;
       }
-      throw e;
-    }
+    });
   }
 
   private resolveCorrelationId(header?: string, body?: string): string {

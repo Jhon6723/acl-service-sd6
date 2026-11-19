@@ -1,16 +1,16 @@
 import 'reflect-metadata';
-import { ConsoleLogger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { AclConfig, ConfigError, loadConfig } from './config/acl-config';
+import { JsonLogger } from './logging/json.logger';
 
 /** Slack above the base64 expansion for JSON fields and formatting. */
 const BODY_OVERHEAD_BYTES = 64 * 1024;
 
 async function bootstrap(): Promise<void> {
   // JSON logs to stdout (12FA Factor XI); the environment routes the stream.
-  const logger = new ConsoleLogger('acl-service', { json: true });
+  const logger = new JsonLogger('acl-service');
 
   // Validate the environment before creating the app so an invalid config
   // exits with an aggregated diagnostic instead of a Nest stack trace.
