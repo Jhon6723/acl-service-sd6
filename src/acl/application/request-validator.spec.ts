@@ -59,6 +59,8 @@ describe('RequestValidator', () => {
       { ...valid(), external_reference: 123 },
       'external_reference must be a string',
     ],
+    [{ ...valid(), metadata: 'title' }, 'metadata must be an object'],
+    [{ ...valid(), metadata: [1, 2] }, 'metadata must be an object'],
   ])('rejects invalid input with INVALID_REQUEST: %j', (body, message) => {
     try {
       validator.validate(body as never);

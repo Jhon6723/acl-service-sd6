@@ -28,6 +28,13 @@ export interface LegacyParseRequest {
   external_reference?: string;
   /** End-to-end correlation; the x-correlation-id header wins on mismatch. */
   correlation_id?: string;
+  /**
+   * Opaque document metadata block (ADR-0015): title, correspondent, type,
+   * tags, dates and read permissions the plugin can read at parse time.
+   * The ACL forwards it untouched inside the OCR job; it never interprets
+   * legacy domain fields.
+   */
+  metadata?: Record<string, unknown>;
 }
 
 export interface LegacyParseResponse {

@@ -53,6 +53,9 @@ export interface CreateJobRequest {
   options?: OcrJobOptions;
   external_reference?: string;
   correlation_id?: string;
+  /** Opaque document metadata block forwarded from the legacy parse
+   * request (ADR-0015). */
+  metadata?: Record<string, unknown>;
 }
 
 /** Wire shape of POST /v1/ocr/jobs -> 202. */
