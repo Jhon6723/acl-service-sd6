@@ -249,6 +249,27 @@ describe('POST /acl/v1/parse (e2e)', () => {
     expect(storage.get(req.artifact_ref as string)?.toString()).toBe('PDF');
   });
 
+  it('forwards the opaque metadata block to the OCR API untouched', async () => {
+    storage.set('out/job-1.pdf', Buffer.from('PDF-OUT'));
+    const metadata = {
+      title: 'Factura FE-2026',
+      correspondent: 'Acme Ltda.',
+      permissions: { owner_user_id: 7, viewer_user_ids: [7, 12] },
+    };
+    await parse(validBody({ metadata }));
+    const create = captured.find((c) => c.method === 'POST');
+    const req = create!.body as Record<string, unknown>;
+    expect(req.metadata).toEqual(metadata);
+  });
+
+  it('omits the metadata key in the OCR request when the legacy body omits it', async () => {
+    storage.set('out/job-1.pdf', Buffer.from('PDF-OUT'));
+    await parse(validBody());
+    const create = captured.find((c) => c.method === 'POST');
+    const req = create!.body as Record<string, unknown>;
+    expect(req).not.toHaveProperty('metadata');
+  });
+
   it('rejects requests without a valid bearer token', async () => {
     const res = await fetch(`${baseUrl}/acl/v1/parse`, {
       method: 'POST',

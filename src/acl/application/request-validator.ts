@@ -53,6 +53,14 @@ export class RequestValidator {
         throw invalid(`${field} must be a string when present`);
       }
     }
+    if (
+      request.metadata !== undefined &&
+      (typeof request.metadata !== 'object' ||
+        request.metadata === null ||
+        Array.isArray(request.metadata))
+    ) {
+      throw invalid('metadata must be an object when present');
+    }
 
     const b64 = document_base64.replace(/\s/g, '');
     if (!BASE64_RE.test(b64)) {

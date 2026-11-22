@@ -79,6 +79,7 @@ La suite `test/keycloak.e2e-spec.ts` corre contra un IdP real solo cuando se exp
 | options | object | No | ocr_mode, language, produce_archive y opciones extra passthrough. |
 | external_reference | string | No | Referencia de trazabilidad del legado; no es una identidad autenticada. |
 | correlation_id | string | No | Correlación de extremo a extremo. |
+| metadata | object | No | Bloque opaco de metadatos documentales y permisos de lectura (ADR-0015). La ACL lo reenvía intacto al job OCR sin interpretarlo. |
 
 ### Response 200
 

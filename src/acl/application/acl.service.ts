@@ -65,6 +65,7 @@ export class AclService {
           options: this.options.toOcrOptions(request),
           external_reference: request.external_reference,
           correlation_id: correlationId,
+          metadata: request.metadata,
         },
         {
           signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
