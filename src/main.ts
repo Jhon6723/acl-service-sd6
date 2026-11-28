@@ -33,7 +33,7 @@ async function bootstrap(): Promise<void> {
   });
 
   registerHttpMetrics(app.getHttpAdapter().getInstance());
-  
+
   // The document travels base64-encoded: the HTTP body limit accounts for
   // the ~4/3 expansion plus the rest of the envelope. Requests beyond it
   // are rejected before reaching the facade.
