@@ -6,6 +6,7 @@ import {
   fireOrUnavailable,
 } from './acl-circuit-breaker';
 import { CircuitBreakerOcrApiClient } from './circuit-breaker-ocr-api.client';
+import { aclCircuitBreakerState } from '../../observability/acl-metrics';
 
 const TEST_CONFIG = {
   aclCbErrorThresholdPct: 50,
@@ -100,33 +101,44 @@ describe('CircuitBreakerOcrApiClient', () => {
     expect(inner.getJobStatus).toHaveBeenCalledTimes(5);
   });
 
-  it('recovers through the half-open probe after the reset timeout', async () => {
+  it('reports open, half-open and closed states during recovery', async () => {
     jest.useFakeTimers();
+    const breaker = createAclBreaker('ocr-api', {
+      ...TEST_CONFIG,
+      aclCbResetTimeoutMs: 100,
+    });
+
+    const readState = async (): Promise<number | undefined> => {
+      const { values } = await aclCircuitBreakerState.get();
+      return values.find((sample) => sample.labels.dependency === 'ocr-api')
+        ?.value;
+    };
+
     try {
       const inner = failingClient(new Error('down'));
-      const client = new CircuitBreakerOcrApiClient(
-        inner,
-        createAclBreaker('ocr-api', {
-          ...TEST_CONFIG,
-          aclCbResetTimeoutMs: 100,
-        }),
-      );
+      const client = new CircuitBreakerOcrApiClient(inner, breaker);
+
+      expect(await readState()).toBe(0);
 
       await expect(client.getJobStatus('j1')).rejects.toBeInstanceOf(Error);
       await expect(client.getJobStatus('j1')).rejects.toBeInstanceOf(Error);
       expect(inner.getJobStatus).toHaveBeenCalledTimes(2);
+      expect(await readState()).toBe(1);
 
-      // Dependency healthy again: the half-open probe must reach it.
+      jest.advanceTimersByTime(150);
+      expect(await readState()).toBe(2);
+
       inner.getJobStatus.mockResolvedValue({
         job_id: 'j1',
         status: 'SUCCEEDED',
       } as never);
-      jest.advanceTimersByTime(150);
 
       const view = await client.getJobStatus('j1');
       expect(view.status).toBe('SUCCEEDED');
       expect(inner.getJobStatus).toHaveBeenCalledTimes(3);
+      expect(await readState()).toBe(0);
     } finally {
+      breaker.shutdown();
       jest.useRealTimers();
     }
   });

@@ -4,6 +4,7 @@ import { OcrErrorCode } from '../../contracts/ocr-v1';
 import type { AclConfig } from '../../config/acl-config';
 import { JsonLogger } from '../../logging/json.logger';
 import { runWithLogContext } from '../../logging/log-context';
+import { aclCircuitBreakerState } from '../../observability/acl-metrics';
 
 const BREAKER_OPEN_MESSAGE = 'Breaker is open';
 const logger = new JsonLogger('acl-service');
@@ -56,9 +57,20 @@ export function createAclBreaker(
       errorFilter: (error: unknown) => isContractFailure(error),
     },
   );
-  breaker.on('open', () => logBreakerEvent(dependency, 'open', 'warn'));
-  breaker.on('halfOpen', () => logBreakerEvent(dependency, 'half_open', 'log'));
-  breaker.on('close', () => logBreakerEvent(dependency, 'close', 'log'));
+  aclCircuitBreakerState.set({ dependency }, 0);
+
+  breaker.on('open', () => {
+    aclCircuitBreakerState.set({ dependency }, 1);
+    logBreakerEvent(dependency, 'open', 'warn');
+  });
+  breaker.on('halfOpen', () => {
+    aclCircuitBreakerState.set({ dependency }, 2);
+    logBreakerEvent(dependency, 'half_open', 'log');
+  });
+  breaker.on('close', () => {
+    aclCircuitBreakerState.set({ dependency }, 0);
+    logBreakerEvent(dependency, 'close', 'log');
+  });
   return breaker;
 }
 

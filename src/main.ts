@@ -1,9 +1,11 @@
+import './observability/acl-tracing';
 import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
 import { AclConfig, ConfigError, loadConfig } from './config/acl-config';
 import { JsonLogger } from './logging/json.logger';
+import { registerHttpMetrics } from './observability/http-metrics';
 
 /** Slack above the base64 expansion for JSON fields and formatting. */
 const BODY_OVERHEAD_BYTES = 64 * 1024;
@@ -29,6 +31,9 @@ async function bootstrap(): Promise<void> {
     logger,
     bodyParser: false,
   });
+
+  registerHttpMetrics(app.getHttpAdapter().getInstance());
+  
   // The document travels base64-encoded: the HTTP body limit accounts for
   // the ~4/3 expansion plus the rest of the envelope. Requests beyond it
   // are rejected before reaching the facade.
