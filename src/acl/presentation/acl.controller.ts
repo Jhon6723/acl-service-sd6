@@ -13,6 +13,7 @@ import { AclScopeGuard } from './acl.guard';
 import { AclService } from '../application/acl.service';
 import { AclError } from '../errors';
 import { runWithLogContext } from '../../logging/log-context';
+import { aclParseResults } from '../../observability/acl-metrics';
 
 /**
  * Legacy-facing surface of the ACL. The thin plugin calls POST
@@ -43,15 +44,30 @@ export class AclController {
 
     return runWithLogContext({ correlationId }, async () => {
       try {
-        return await this.acl.parse(body, correlationId);
+        const result = await this.acl.parse(body, correlationId);
+        aclParseResults.inc({ outcome: 'success' });
+        this.logger.log({ message: 'parse completed' });
+        return result;
       } catch (e) {
+        let outcome = 'upstream_failure';
+
         if (e instanceof AclError) {
+          if (e.code === 'OCR_TIMEOUT' || e.httpStatus === 504) {
+            outcome = 'timeout';
+          } else if (e.httpStatus < 500) {
+            outcome = 'domain_error';
+          }
+
           this.logger.warn({
             message: 'parse failed',
             code: e.code,
             httpStatus: e.httpStatus,
           });
+        } else {
+          outcome = 'internal_error';
         }
+
+        aclParseResults.inc({ outcome });
         throw e;
       }
     });

@@ -10,6 +10,7 @@ import {
   signTestToken,
 } from './helpers/test-auth';
 import type { TestAuth } from './helpers/test-auth';
+import { aclParseResults } from '../src/observability/acl-metrics';
 
 /**
  * Facade e2e: the real OCR API is replaced by a stub HTTP server exposing
@@ -137,6 +138,13 @@ const storageDouble = {
   put: async (ref: string, content: Buffer) => void storage.set(ref, content),
   get: async (ref: string) => storage.get(ref)!,
 };
+
+async function getParseOutcomeCount(
+  outcome: 'domain_error' | 'timeout' | 'upstream_failure',
+): Promise<number> {
+  const { values } = await aclParseResults.get();
+  return values.find((sample) => sample.labels.outcome === outcome)?.value ?? 0;
+}
 
 describe('POST /acl/v1/parse (e2e)', () => {
   let app: INestApplication;
@@ -293,12 +301,16 @@ describe('POST /acl/v1/parse (e2e)', () => {
   });
 
   it('rejects a malformed request with INVALID_REQUEST before calling OCR', async () => {
+    const before = await getParseOutcomeCount('domain_error');
+
     const res = await parse({ filename: 'x.pdf' });
+
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toMatchObject({
       error: { code: 'INVALID_REQUEST' },
     });
     expect(captured).toHaveLength(0);
+    expect(await getParseOutcomeCount('domain_error')).toBe(before + 1);
   });
 
   it('rejects a decoded document over the limit with FILE_TOO_LARGE, before OCR', async () => {
@@ -344,7 +356,10 @@ describe('POST /acl/v1/parse (e2e)', () => {
 
   it('returns OCR_TIMEOUT when the job never terminates inside the budget', async () => {
     mode = 'never-terminates';
+    const before = await getParseOutcomeCount('timeout');
+
     const res = await parse(validBody());
+
     expect(res.status).toBe(504);
     await expect(res.json()).resolves.toMatchObject({
       error: { code: 'OCR_TIMEOUT' },
@@ -352,6 +367,7 @@ describe('POST /acl/v1/parse (e2e)', () => {
     // polling terminated: no request may outlive the budget
     const elapsed = statusCalls;
     expect(elapsed).toBeGreaterThan(1);
+    expect(await getParseOutcomeCount('timeout')).toBe(before + 1);
   });
 
   it('propagates the x-correlation-id header and generates one when absent', async () => {
@@ -369,10 +385,14 @@ describe('POST /acl/v1/parse (e2e)', () => {
   // Keep last: it kills the stub server for the rest of the suite.
   it('returns ENGINE_UNAVAILABLE when the OCR API is unreachable', async () => {
     await new Promise<void>((r) => stub.close(() => r()));
+    const before = await getParseOutcomeCount('upstream_failure');
+
     const res = await parse(validBody());
+
     expect(res.status).toBe(503);
     await expect(res.json()).resolves.toMatchObject({
       error: { code: 'ENGINE_UNAVAILABLE' },
     });
+    expect(await getParseOutcomeCount('upstream_failure')).toBe(before + 1);
   });
 });
