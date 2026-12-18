@@ -106,7 +106,7 @@ Las regresiones del cliente en `src/adapters/ocr-api/ocr-api.http-client.spec.ts
 ### Correlación y seguridad
 
 - La cabecera x-correlation-id tiene precedencia sobre correlation_id del body; si difieren, gana la cabecera y la discrepancia se registra. Si falta, se genera un UUID.
-- Autenticación interina con bearer estático (scope acl entrante: ACL_BEARER_TOKEN; scope ocr saliente: OCR_BEARER_TOKEN) hasta que ocr-service#42 entregue JWT/JWKS. Sin token configurado el servidor rechaza las llamadas: no hay bypass de autenticación.
+- Autenticación JWT/JWKS mediante Keycloak (ADR-0012): valida tokens entrantes con audience acl-api y scope acl, y obtiene tokens salientes OAuth2 Client Credentials con scope ocr para la API OCR. Conserva bearer estático (ACL_BEARER_TOKEN y OCR_BEARER_TOKEN) únicamente como fallback local de desarrollo. Sin autenticación configurada el servidor rechaza las llamadas: no hay bypass.
 - Claim check (ADR-0009): el binario se sube a object storage y el contrato OCR solo transporta artifact_ref; el resultado vuelve por referencia y la ACL lo resuelve antes de responder al plugin.
 - El polling vive dentro del presupuesto ACL_TIMEOUT_MS incluyendo las llamadas HTTP; agotado, devuelve OCR_TIMEOUT. La creación del job no se reintenta automáticamente sin garantía de idempotencia publicada.
 
@@ -154,7 +154,7 @@ docker pull "$ACL_IMAGE"
 cp .env.example .env
 ```
 
-Completar `.env` con OCR_API_URL=http://ocr-api:3001 y las credenciales interinas ACL_BEARER_TOKEN y OCR_BEARER_TOKEN cuando se vaya a usar el endpoint parse. Mantener PORT=3000 para los ejemplos. No incorporar `.env` a Git ni a la imagen.
+Completar `.env` con OCR_API_URL=http://ocr-api:3001 y las variables de autenticación JWT/OAuth2 de Keycloak (o el fallback local ACL_BEARER_TOKEN y OCR_BEARER_TOKEN en desarrollo) cuando se vaya a usar el endpoint parse. Mantener PORT=3000 para los ejemplos. No incorporar `.env` a Git ni a la imagen.
 
 `compose.image.yml` consume exclusivamente la imagen publicada, sin compilar ni montar código. Usa la misma red externa que el stack legado:
 
@@ -167,7 +167,7 @@ docker compose -f compose.image.yml exec acl node healthcheck.cjs
 
 Los stacks de Paperless y de la API OCR deben unirse a capstone-network. Paperless accede a la ACL mediante PAPERLESS_ACL_URL=http://acl:3000; configurar explícitamente ese valor porque el Compose actual del legado propone el puerto 3010. La API OCR debe resolver como ocr-api en el puerto configurado en OCR_API_URL. PAPERLESS_ACL_TOKEN debe coincidir con ACL_BEARER_TOKEN y PAPERLESS_ACL_TIMEOUT debe superar el presupuesto ACL_TIMEOUT_MS expresado en segundos, por ejemplo 150 frente a 120. El Compose de la ACL no publica puertos del host ni exige que OCR esté disponible para arrancar.
 
-La conexión por red no acredita la integración completa: JWT/JWKS, object storage, Circuit Breaker y E2E mantienen sus issues propias. El procedimiento detallado y los límites de verificación están en [docs/pipeline-ci-cd.md](docs/pipeline-ci-cd.md).
+La integración completa incluye validación JWT/JWKS y OAuth2 Client Credentials, almacenamiento de artefactos S3 (claim check), Circuit Breaker, propagación de metadatos y observabilidad OpenTelemetry y Prometheus. El procedimiento detallado del pipeline y los límites de verificación están en [docs/pipeline-ci-cd.md](docs/pipeline-ci-cd.md).
 
 ## Independencia del repositorio
 
